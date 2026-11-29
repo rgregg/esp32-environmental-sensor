@@ -60,6 +60,11 @@ the status page) and log in with `admin` + the first-boot password. On the
 **/config** page set:
 
 - Device name, publish interval (default 30 s).
+- Network: DHCP (default) or a static IP (address, subnet mask, gateway, optional
+  DNS). Static settings are validated on save and take effect after a reboot (there
+  is a Reboot button on the config page). With a static IP the board never sends a
+  DHCP request. If the stored static settings are invalid it falls back to DHCP and
+  says so on the status page.
 - MQTT: host, port, user/password, base topic (default `env`), Home Assistant
   discovery (on by default — entities auto-appear in Home Assistant).
 - HTTP: URL, format (`influx` or `json`), optional auth header.

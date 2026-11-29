@@ -4,6 +4,7 @@
 #include "csrf.h"
 #include "rate_limiter.h"
 #include "secure_compare.h"
+#include "static_ip.h"
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
@@ -14,6 +15,8 @@ static Config* g_cfg = nullptr;
 static SensorManager* g_sensors = nullptr;
 static bool (*g_onChange)() = nullptr;
 static RateLimiter g_rl;
+// Deferred reboot (set by POST /reboot) so the HTTP response is flushed first.
+static volatile uint32_t g_rebootAt = 0;
 
 // Returns the token from an "Authorization: Bearer <token>" header, or "".
 static std::string bearerToken(AsyncWebServerRequest* req) {
@@ -146,6 +149,7 @@ static void sendStatus(AsyncWebServerRequest* req) {
   r->printf("<h1>%s</h1>", htmlEscape(g_cfg->deviceName).c_str());
   r->print(F("<dl>"));
   r->printf("<div><dt>ip</dt><dd>%s</dd></div>", htmlEscape(netIp()).c_str());
+  r->printf("<div><dt>network</dt><dd>%s</dd></div>", htmlEscape(netMode()).c_str());
   r->printf("<div><dt>uptime</dt><dd id='up'>%lus</dd></div>", (unsigned long)(millis() / 1000));
 
   std::string sensors;
@@ -217,6 +221,18 @@ static void sendConfig(AsyncWebServerRequest* req) {
   r->print(F("</div>"));
   txtField(r, "UI password", "uiPassword", c.uiPassword, true);
 
+  r->print(F("</fieldset><fieldset><legend>network</legend><div class='row'>"));
+  boolField(r, "Static IP", "useStaticIp", c.useStaticIp);
+  txtField(r, "IP address", "ip", c.ip);
+  r->print(F("</div><div class='row'>"));
+  txtField(r, "Subnet mask", "subnet", c.subnet);
+  txtField(r, "Gateway", "gateway", c.gateway);
+  r->print(F("</div>"));
+  txtField(r, "DNS server (optional)", "dns", c.dns);
+  r->print(F("<p class='note'>Network changes take effect after a reboot. Static settings are "
+             "validated on save; a wrong-but-valid address can make the device unreachable "
+             "until it is re-flashed over USB.</p>"));
+
   r->print(F("</fieldset><fieldset><legend>mqtt</legend>"));
   r->print(F("<div class='row'>"));
   boolField(r, "Enabled", "mqttEnabled", c.mqttEnabled);
@@ -243,6 +259,8 @@ static void sendConfig(AsyncWebServerRequest* req) {
   r->printf("<p class='note'>API token: <code>%s</code></p>", htmlEscape(c.apiToken).c_str());
   r->print(F("<form method='POST' action='/regen-token'><div class='bar'>"
              "<button class='ghost' type='submit'>Regenerate API token</button></div></form>"
+             "<form method='POST' action='/reboot'><div class='bar'>"
+             "<button class='ghost' type='submit'>Reboot</button></div></form>"
              "<p class='note'>OTA re-disables itself after each successful update. "
              "The API token authenticates as <code>Authorization: Bearer &lt;token&gt;</code>. "
              "It is read-only and rotates only with the button above.</p>"));
@@ -285,6 +303,20 @@ void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)()) {
     if (!authed(req)) return;
     if (!csrfOk(req)) { req->send(403, "text/plain", "bad origin"); return; }
     Config& c = *g_cfg;
+    {
+      bool useStatic = param(req, "useStaticIp", c.useStaticIp ? "1" : "0") == "1";
+      std::string ip = param(req, "ip", c.ip), gw = param(req, "gateway", c.gateway),
+                  sn = param(req, "subnet", c.subnet), dns = param(req, "dns", c.dns);
+      if (useStatic) {
+        StaticIp sip;
+        std::string err = validateStaticIp(ip, gw, sn, dns, sip);
+        if (!err.empty()) {
+          req->send(400, "text/plain", ("Not saved: " + err).c_str());
+          return;
+        }
+      }
+      c.useStaticIp = useStatic; c.ip = ip; c.gateway = gw; c.subnet = sn; c.dns = dns;
+    }
     c.deviceName = param(req, "deviceName", c.deviceName);
     { int pi = atoi(param(req, "publishIntervalSec", std::to_string(c.publishIntervalSec)).c_str()); c.publishIntervalSec = pi < 5 ? 5 : pi; }
     c.uiUser = param(req, "uiUser", c.uiUser);
@@ -314,6 +346,15 @@ void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)()) {
     g_cfg->apiToken = randomPassword();
     configSave(*g_cfg);
     req->redirect("/config");
+  });
+
+  server.on("/reboot", HTTP_POST, [](AsyncWebServerRequest* req) {
+    if (!authed(req)) return;
+    if (!csrfOk(req)) { req->send(403, "text/plain", "bad origin"); return; }
+    AsyncWebServerResponse* res = req->beginResponse(200, "text/plain", "Rebooting");
+    res->addHeader("Connection", "close");
+    req->send(res);
+    g_rebootAt = millis() + 500;
   });
 
   server.on("/api/readings", HTTP_GET, [](AsyncWebServerRequest* req) {
@@ -382,4 +423,6 @@ void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)()) {
   server.begin();
 }
 
-void webLoop() {}
+void webLoop() {
+  if (g_rebootAt && (int32_t)(millis() - g_rebootAt) >= 0) ESP.restart();
+}

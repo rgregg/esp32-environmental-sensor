@@ -43,11 +43,11 @@ void setup() {
                   cfg.apiToken.c_str());
   }
   if (cfg.deviceName.empty()) cfg.deviceName = defaultDeviceName();
-  bool netUp = netBegin(cfg.deviceName);
+  bool netUp = netBegin(cfg.deviceName, cfg);
   if (netUp) {
-    Serial.printf("Network up: http://%s/  (%s.local)\n", netIp().c_str(), cfg.deviceName.c_str());
+    Serial.printf("Network up (%s): http://%s/  (%s.local)\n", netMode().c_str(), netIp().c_str(), cfg.deviceName.c_str());
   } else {
-    Serial.println("Network DOWN: no DHCP lease (check Ethernet link)");
+    Serial.printf("Network DOWN (%s): no link/lease (check Ethernet link)\n", netMode().c_str());
   }
   esp_task_wdt_add(NULL);
   sensors.begin();
@@ -65,6 +65,7 @@ void loop() {
     mqtt.configure(cfg);
     httpPub.configure(cfg);
   }
+  webLoop();
   sensors.poll();
   mqtt.loop();
   esp_task_wdt_reset();
