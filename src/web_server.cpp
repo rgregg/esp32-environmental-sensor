@@ -5,6 +5,7 @@
 #include "rate_limiter.h"
 #include "secure_compare.h"
 #include "static_ip.h"
+#include "mqtt_tls.h"
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
@@ -14,6 +15,7 @@ static AsyncWebServer server(80);
 static Config* g_cfg = nullptr;
 static SensorManager* g_sensors = nullptr;
 static bool (*g_onChange)() = nullptr;
+static std::string (*g_mqttStatus)() = nullptr;
 static RateLimiter g_rl;
 // Deferred reboot (set by POST /reboot) so the HTTP response is flushed first.
 static volatile uint32_t g_rebootAt = 0;
@@ -102,9 +104,9 @@ legend{padding:0 8px;font-size:10px;letter-spacing:.2em;text-transform:uppercase
 label{display:block;margin-bottom:13px}
 label>span{display:block;margin-bottom:5px;font-size:10px;letter-spacing:.14em;
 text-transform:uppercase;color:var(--dim)}
-input,select{width:100%;padding:9px 10px;background:#0f141a;border:1px solid var(--line);
+input,select,textarea{width:100%;padding:9px 10px;background:#0f141a;border:1px solid var(--line);
 border-radius:0;color:var(--txt);font-family:var(--mono);font-size:13px}
-input:focus,select:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 2px rgba(240,168,74,.13)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 2px rgba(240,168,74,.13)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
 @media(max-width:560px){.row{grid-template-columns:1fr}}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px}
@@ -150,6 +152,8 @@ static void sendStatus(AsyncWebServerRequest* req) {
   r->print(F("<dl>"));
   r->printf("<div><dt>ip</dt><dd>%s</dd></div>", htmlEscape(netIp()).c_str());
   r->printf("<div><dt>network</dt><dd>%s</dd></div>", htmlEscape(netMode()).c_str());
+  if (g_mqttStatus)
+    r->printf("<div><dt>mqtt</dt><dd>%s</dd></div>", htmlEscape(g_mqttStatus()).c_str());
   r->printf("<div><dt>uptime</dt><dd id='up'>%lus</dd></div>", (unsigned long)(millis() / 1000));
 
   std::string sensors;
@@ -245,6 +249,16 @@ static void sendConfig(AsyncWebServerRequest* req) {
   txtField(r, "Password", "mqttPassword", c.mqttPassword, true);
   r->print(F("</div>"));
   txtField(r, "Base topic", "mqttBaseTopic", c.mqttBaseTopic);
+  r->print(F("<div class='row'>"));
+  boolField(r, "TLS", "mqttTls", c.mqttTls);
+  txtField(r, "Certificate name (if host is an IP)", "mqttTlsServerName", c.mqttTlsServerName);
+  r->print(F("</div>"));
+  r->print(F("<label><span>CA certificate, PEM (blank = built-in Let's Encrypt roots)</span>"
+             "<textarea name='mqttCaCert' rows='4' spellcheck='false'>"));
+  r->print(htmlEscape(c.mqttCaCert).c_str());
+  r->print(F("</textarea></label>"));
+  r->print(F("<p class='note'>TLS normally uses port 8883. The broker certificate is always "
+             "verified; expiry dates are not checked (the device has no clock).</p>"));
 
   r->print(F("</fieldset><fieldset><legend>http</legend><div class='row'>"));
   boolField(r, "Enabled", "httpEnabled", c.httpEnabled);
@@ -279,8 +293,9 @@ static std::string param(AsyncWebServerRequest* req, const char* name, const std
   return def;
 }
 
-void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)()) {
-  g_cfg = &cfg; g_sensors = &sensors; g_onChange = onConfigChanged;
+void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)(),
+              std::string (*mqttStatus)()) {
+  g_cfg = &cfg; g_sensors = &sensors; g_onChange = onConfigChanged; g_mqttStatus = mqttStatus;
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest* req) {
     if (!authed(req)) return;
@@ -303,6 +318,18 @@ void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)()) {
     if (!authed(req)) return;
     if (!csrfOk(req)) { req->send(403, "text/plain", "bad origin"); return; }
     Config& c = *g_cfg;
+    Config t = c;   // validate the TLS settings before changing anything
+    t.mqttHost = param(req, "mqttHost", c.mqttHost);
+    t.mqttTls = param(req, "mqttTls", c.mqttTls ? "1" : "0") == "1";
+    t.mqttTlsServerName = param(req, "mqttTlsServerName", c.mqttTlsServerName);
+    t.mqttCaCert = normalizePem(param(req, "mqttCaCert", c.mqttCaCert));
+    {
+      std::string err = validateMqttTls(t);
+      if (!err.empty()) {
+        req->send(400, "text/plain", ("Not saved: " + err).c_str());
+        return;
+      }
+    }
     {
       bool useStatic = param(req, "useStaticIp", c.useStaticIp ? "1" : "0") == "1";
       std::string ip = param(req, "ip", c.ip), gw = param(req, "gateway", c.gateway),
@@ -317,6 +344,7 @@ void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)()) {
       }
       c.useStaticIp = useStatic; c.ip = ip; c.gateway = gw; c.subnet = sn; c.dns = dns;
     }
+
     c.deviceName = param(req, "deviceName", c.deviceName);
     { int pi = atoi(param(req, "publishIntervalSec", std::to_string(c.publishIntervalSec)).c_str()); c.publishIntervalSec = pi < 5 ? 5 : pi; }
     c.uiUser = param(req, "uiUser", c.uiUser);
@@ -328,6 +356,7 @@ void webBegin(Config& cfg, SensorManager& sensors, bool (*onConfigChanged)()) {
     c.mqttPassword = param(req, "mqttPassword", c.mqttPassword);
     c.mqttBaseTopic = param(req, "mqttBaseTopic", c.mqttBaseTopic);
     c.mqttDiscovery = param(req, "mqttDiscovery", c.mqttDiscovery ? "1" : "0") == "1";
+    c.mqttTls = t.mqttTls; c.mqttTlsServerName = t.mqttTlsServerName; c.mqttCaCert = t.mqttCaCert;
     c.httpEnabled = param(req, "httpEnabled", c.httpEnabled ? "1" : "0") == "1";
     c.httpUrl = param(req, "httpUrl", c.httpUrl);
     c.httpFormat = param(req, "httpFormat", c.httpFormat);

@@ -40,5 +40,8 @@ bool mqttConnectionSettingsChanged(const Config& before, const Config& after) {
          before.mqttHost != after.mqttHost ||
          before.mqttPort != after.mqttPort ||
          before.mqttUser != after.mqttUser ||
-         before.mqttPassword != after.mqttPassword;
+         before.mqttPassword != after.mqttPassword ||
+         before.mqttTls != after.mqttTls ||
+         before.mqttTlsServerName != after.mqttTlsServerName ||
+         before.mqttCaCert != after.mqttCaCert;
 }
