@@ -28,6 +28,19 @@ void test_overrides_persist() {
   TEST_ASSERT_EQUAL_STRING("http://influx:8086/write?db=env", back.httpUrl.c_str());
 }
 
+void test_mqtt_tls_fields_persist() {
+  Config d;
+  TEST_ASSERT_FALSE(d.mqttTls);
+  Config c;
+  c.mqttTls = true;
+  c.mqttTlsServerName = "mqtt.example.com";
+  c.mqttCaCert = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+  Config back = configFromJson(configToJson(c));
+  TEST_ASSERT_TRUE(back.mqttTls);
+  TEST_ASSERT_EQUAL_STRING("mqtt.example.com", back.mqttTlsServerName.c_str());
+  TEST_ASSERT_EQUAL_STRING(c.mqttCaCert.c_str(), back.mqttCaCert.c_str());
+}
+
 void test_malformed_json_yields_defaults() {
   Config back = configFromJson("not json {{{");
   TEST_ASSERT_EQUAL_UINT32(30, back.publishIntervalSec);
@@ -58,6 +71,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_defaults_round_trip);
   RUN_TEST(test_overrides_persist);
+  RUN_TEST(test_mqtt_tls_fields_persist);
   RUN_TEST(test_malformed_json_yields_defaults);
   RUN_TEST(test_new_security_fields_defaults);
   RUN_TEST(test_new_security_fields_persist);

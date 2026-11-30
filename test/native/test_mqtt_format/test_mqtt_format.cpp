@@ -75,6 +75,12 @@ void test_broker_changed_for_connection_fields() {
   TEST_ASSERT_TRUE(mqttConnectionSettingsChanged(base, c));
   c = base; c.mqttEnabled = !base.mqttEnabled;
   TEST_ASSERT_TRUE(mqttConnectionSettingsChanged(base, c));
+  c = base; c.mqttTls = true;
+  TEST_ASSERT_TRUE(mqttConnectionSettingsChanged(base, c));
+  c = base; c.mqttTlsServerName = "mqtt.example.com";
+  TEST_ASSERT_TRUE(mqttConnectionSettingsChanged(base, c));
+  c = base; c.mqttCaCert = "-----BEGIN CERTIFICATE-----";
+  TEST_ASSERT_TRUE(mqttConnectionSettingsChanged(base, c));
 }
 
 void setUp() {}

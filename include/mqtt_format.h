@@ -10,5 +10,6 @@ std::string discoveryTopic(const std::string& prefix, const std::string& device,
 std::string discoveryPayload(const std::string& device, const Reading& r,
                              const std::string& stateTopicStr);
 // True when a config change means the existing broker connection must be
-// dropped (a different broker, different credentials, or MQTT turned on/off).
+// dropped (a different broker, different credentials or TLS settings, or MQTT
+// turned on/off).
 bool mqttConnectionSettingsChanged(const Config& before, const Config& after);

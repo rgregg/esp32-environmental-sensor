@@ -17,6 +17,9 @@ std::string configToJson(const Config& c) {
   d["mqttBaseTopic"] = c.mqttBaseTopic;
   d["mqttDiscovery"] = c.mqttDiscovery;
   d["mqttDiscoveryPrefix"] = c.mqttDiscoveryPrefix;
+  d["mqttTls"] = c.mqttTls;
+  d["mqttTlsServerName"] = c.mqttTlsServerName;
+  d["mqttCaCert"] = c.mqttCaCert;
   d["httpEnabled"] = c.httpEnabled;
   d["httpUrl"] = c.httpUrl;
   d["httpFormat"] = c.httpFormat;
@@ -47,6 +50,9 @@ Config configFromJson(const std::string& json) {
   c.mqttBaseTopic = d["mqttBaseTopic"] | c.mqttBaseTopic;
   c.mqttDiscovery = d["mqttDiscovery"] | c.mqttDiscovery;
   c.mqttDiscoveryPrefix = d["mqttDiscoveryPrefix"] | c.mqttDiscoveryPrefix;
+  c.mqttTls = d["mqttTls"] | c.mqttTls;
+  c.mqttTlsServerName = d["mqttTlsServerName"] | c.mqttTlsServerName;
+  c.mqttCaCert = d["mqttCaCert"] | c.mqttCaCert;
   c.httpEnabled = d["httpEnabled"] | c.httpEnabled;
   c.httpUrl = d["httpUrl"] | c.httpUrl;
   c.httpFormat = d["httpFormat"] | c.httpFormat;

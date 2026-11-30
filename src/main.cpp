@@ -56,7 +56,7 @@ void setup() {
   auto det = sensors.detected();
   Serial.printf("Detected %u sensor(s)\n", (unsigned)det.size());
   for (auto& d : det) Serial.printf("  - %s\n", d.c_str());
-  webBegin(cfg, sensors, onConfigChanged);
+  webBegin(cfg, sensors, onConfigChanged, [] { return mqtt.statusText(); });
 }
 
 void loop() {

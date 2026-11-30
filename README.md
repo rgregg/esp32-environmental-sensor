@@ -67,6 +67,13 @@ the status page) and log in with `admin` + the first-boot password. On the
   says so on the status page.
 - MQTT: host, port, user/password, base topic (default `env`), Home Assistant
   discovery (on by default — entities auto-appear in Home Assistant).
+- MQTT over TLS (off by default; normally port 8883). The broker certificate is
+  always verified, against the built-in Let's Encrypt roots (ISRG Root X1 and X2)
+  or a CA certificate you paste in PEM form. If the host is an IP address, also
+  set the certificate name (the name the broker's certificate is issued to): the
+  certificate is checked against that name, so the device needs no DNS. Expiry
+  dates are not checked, because the device has no clock. The status page shows
+  the MQTT connection state and the last connect error.
 - HTTP: URL, format (`influx` or `json`), optional auth header.
 - The UI password (change it from the first-boot random value if you like).
 

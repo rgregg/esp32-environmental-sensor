@@ -19,6 +19,9 @@ struct Config {
   std::string mqttBaseTopic = "env";
   bool mqttDiscovery = true;
   std::string mqttDiscoveryPrefix = "homeassistant";
+  bool mqttTls = false;
+  std::string mqttTlsServerName;  // certificate name to verify; needed when mqttHost is an IP
+  std::string mqttCaCert;         // PEM; blank = built-in Let's Encrypt roots
 
   bool httpEnabled = false;
   std::string httpUrl;
